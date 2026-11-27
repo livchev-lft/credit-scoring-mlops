@@ -1,0 +1,17 @@
+{
+  "threshold": 0.61,
+  "metrics": {
+    "roc_auc": 0.7814,
+    "f1": 0.5566,
+    "precision": 0.5495,
+    "recall": 0.5638,
+    "threshold": 0.61
+  },
+  "hidden": [
+    64,
+    32,
+    16
+  ],
+  "input": "features",
+  "output": "default_probability"
+}
