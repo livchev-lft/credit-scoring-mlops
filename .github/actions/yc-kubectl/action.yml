@@ -1,0 +1,38 @@
+name: yc-kubectl
+description: Установить yc CLI и kubectl, авторизоваться сервисным аккаунтом, получить kubeconfig кластера
+inputs:
+  sa-key-json:
+    description: JSON-ключ сервисного аккаунта Yandex Cloud
+    required: true
+  folder-id:
+    description: ID каталога Yandex Cloud
+    required: true
+  cluster-name:
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: azure/setup-kubectl@v4
+    - shell: bash
+      env:
+        SA_KEY: ${{ inputs.sa-key-json }}
+        FOLDER_ID: ${{ inputs.folder-id }}
+        CLUSTER: ${{ inputs.cluster-name }}
+      run: |
+        curl -sSL https://storage.yandexcloud.net/yandexcloud-yc/install.sh | bash -s -- -i "$HOME/yc" -n
+        echo "$HOME/yc/bin" >> "$GITHUB_PATH"
+        export PATH="$HOME/yc/bin:$PATH"
+        umask 077
+        printf '%s' "$SA_KEY" > "$RUNNER_TEMP/sa.json"
+        yc config set service-account-key "$RUNNER_TEMP/sa.json"
+        yc config set folder-id "$FOLDER_ID"
+        yc managed-kubernetes cluster get-credentials "$CLUSTER" --external --force
+        rm -f "$RUNNER_TEMP/sa.json"
+        kubectl get nodes -o wide
+    - shell: bash
+      run: |
+        mkdir -p "$HOME/bin"
+        curl -sSLo "$HOME/bin/kubectl-argo-rollouts" \
+          https://github.com/argoproj/argo-rollouts/releases/download/v1.7.2/kubectl-argo-rollouts-linux-amd64
+        chmod +x "$HOME/bin/kubectl-argo-rollouts"
+        echo "$HOME/bin" >> "$GITHUB_PATH"

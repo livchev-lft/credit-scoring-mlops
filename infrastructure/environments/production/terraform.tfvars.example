@@ -1,0 +1,6 @@
+# Скопируйте в terraform.tfvars (файл в .gitignore). Секреты лучше передавать через TF_VAR_*.
+cloud_id             = "b1gxxxxxxxxxxxxxxxxx"
+folder_id            = "b1gyyyyyyyyyyyyyyyyy"
+master_allowed_cidrs = ["203.0.113.10/32"] # IP VPN / bastion; для GitHub-hosted runners — self-hosted runner в VPC
+# redis_password       = "через TF_VAR_redis_password"
+# grafana_admin_password = "через TF_VAR_grafana_admin_password"

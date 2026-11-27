@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Кредитный скоринг</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>Кредитный скоринг</h1>
+    <p class="muted">Оценка вероятности дефолта по кредитной карте в следующем месяце</p>
+    <p id="model" class="muted small">модель: загрузка…</p>
+  </header>
+
+  <form id="form">
+    <fieldset>
+      <legend>Клиент</legend>
+      <label>ID клиента <input name="client_id" value="demo-001"></label>
+      <label>Кредитный лимит <input type="number" name="LIMIT_BAL" value="50000" min="0"></label>
+      <label>Пол <select name="SEX"><option value="1">муж.</option><option value="2" selected>жен.</option></select></label>
+      <label>Образование
+        <select name="EDUCATION"><option value="1">аспирантура</option><option value="2" selected>университет</option>
+          <option value="3">школа</option><option value="4">прочее</option></select></label>
+      <label>Семейное положение
+        <select name="MARRIAGE"><option value="1" selected>в браке</option><option value="2">холост</option>
+          <option value="3">прочее</option></select></label>
+      <label>Возраст <input type="number" name="AGE" value="35" min="18" max="100"></label>
+    </fieldset>
+    <fieldset>
+      <legend>Статус платежей (−2…9: −1 вовремя, N — просрочка N мес.)</legend>
+      <div class="grid6" data-prefix="PAY_" data-months="0,2,3,4,5,6" data-values="2,2,0,0,0,0"></div>
+    </fieldset>
+    <fieldset>
+      <legend>Сумма выписки, 6 мес.</legend>
+      <div class="grid6" data-prefix="BILL_AMT" data-months="1,2,3,4,5,6" data-values="48000,47000,46000,30000,29000,28000"></div>
+    </fieldset>
+    <fieldset>
+      <legend>Сумма платежа, 6 мес.</legend>
+      <div class="grid6" data-prefix="PAY_AMT" data-months="1,2,3,4,5,6" data-values="0,1500,1000,1000,1000,800"></div>
+    </fieldset>
+    <button type="submit">Оценить</button>
+  </form>
+
+  <section id="result" hidden>
+    <div class="score"><span id="prob">–</span><small>вероятность дефолта</small></div>
+    <div id="decision" class="badge"></div>
+    <dl>
+      <dt>Риск</dt><dd id="band"></dd>
+      <dt>Порог</dt><dd id="thr"></dd>
+      <dt>Модель</dt><dd id="ver"></dd>
+      <dt>Request ID</dt><dd id="rid" class="mono"></dd>
+    </dl>
+  </section>
+  <p id="error" class="error" hidden></p>
+</main>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

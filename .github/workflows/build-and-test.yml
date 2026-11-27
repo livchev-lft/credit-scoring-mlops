@@ -1,0 +1,138 @@
+name: build-and-test
+
+on:
+  workflow_call:
+    inputs:
+      push-images:
+        type: boolean
+        default: false
+    outputs:
+      image-tag:
+        description: Тег собранных образов (git sha)
+        value: ${{ jobs.images.outputs.tag }}
+  workflow_dispatch:
+
+env:
+  PYTHON_VERSION: "3.11"
+  REGISTRY: cr.yandex/${{ vars.YC_REGISTRY_ID }}
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "${{ env.PYTHON_VERSION }}" }
+      - run: pip install ruff yamllint
+      - name: Ruff (python)
+        run: ruff check src api scripts tests airflow --output-format=github
+      - name: yamllint (k8s, workflows, monitoring)
+        run: |
+          yamllint -d "{extends: relaxed, rules: {line-length: {max: 160}}}" deployment monitoring .github
+      - name: Hadolint (Dockerfiles)
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          recursive: true
+          dockerfile: "deployment/docker/Dockerfile.*"
+          failure-threshold: error
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements-*.txt
+      - name: Install
+        run: |
+          pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements-dev.txt
+      - name: Pull data & models (DVC)
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_KEY }}
+        run: dvc pull
+      - name: Unit & API tests
+        run: pytest -q --junitxml=reports/junit.xml
+      - name: Model quality gate — ONNX conversion validation
+        run: |
+          python scripts/model/validate_onnx.py --onnx models/credit_nn.onnx --ckpt models/credit_nn.pt
+          python scripts/model/validate_onnx.py --onnx models/credit_nn.onnx --candidate models/credit_nn_pruned_int8.onnx
+      - name: Pipeline up to date (dvc status)
+        run: dvc status --quiet || (dvc status && echo "::warning::dvc.lock устарел — выполните dvc repro")
+      - name: Kubernetes manifests render & schema validation
+        run: |
+          curl -sL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz
+          for env in staging production; do
+            cp deployment/kubernetes/overlays/$env/secrets.env.example deployment/kubernetes/overlays/$env/secrets.env
+            cp deployment/kubernetes/overlays/$env/ml-secrets.env.example deployment/kubernetes/overlays/$env/ml-secrets.env
+            kubectl kustomize deployment/kubernetes/overlays/$env > /tmp/$env.yaml
+            ./kubeconform -strict -summary -ignore-missing-schemas /tmp/$env.yaml
+          done
+      - name: Prometheus rules in sync & valid
+        run: |
+          python scripts/monitoring/gen_prometheus_rule.py --check
+          docker run --rm -v "$PWD/monitoring/prometheus:/p" --entrypoint promtool prom/prometheus:v2.54.1 check rules /p/alerts.yml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-reports
+          path: reports/
+
+  images:
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    strategy:
+      fail-fast: true
+      matrix:
+        component: [api, frontend, trainer]
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        run: echo "tag=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - name: Login to Yandex Container Registry
+        if: inputs.push-images
+        uses: docker/login-action@v3
+        with:
+          registry: cr.yandex
+          username: json_key
+          password: ${{ secrets.YC_SA_KEY_JSON }}
+      - name: Build (and push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deployment/docker/Dockerfile.${{ matrix.component }}
+          push: ${{ inputs.push-images }}
+          load: ${{ !inputs.push-images }}
+          tags: |
+            ${{ env.REGISTRY }}/credit-scoring-${{ matrix.component }}:${{ steps.meta.outputs.tag }}
+            ${{ env.REGISTRY }}/credit-scoring-${{ matrix.component }}:latest
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+          secrets: |
+            aws_key=${{ secrets.S3_ACCESS_KEY }}
+            aws_secret=${{ secrets.S3_SECRET_KEY }}
+          cache-from: type=gha,scope=${{ matrix.component }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.component }}
+          # attestations (SBOM/provenance) несовместимы с load в локальный docker — только при push
+          provenance: ${{ inputs.push-images }}
+          sbom: ${{ inputs.push-images }}
+      - name: Container smoke test (api)
+        if: matrix.component == 'api' && !inputs.push-images
+        run: |
+          docker run -d --name api -p 8000:8000 ${{ env.REGISTRY }}/credit-scoring-api:${{ steps.meta.outputs.tag }}
+          pip install -q httpx
+          python scripts/deploy/smoke_test.py --url http://localhost:8000
+      - name: Sign image (cosign, keyless OIDC)
+        if: inputs.push-images
+        uses: sigstore/cosign-installer@v3
+      - if: inputs.push-images
+        run: cosign sign --yes ${{ env.REGISTRY }}/credit-scoring-${{ matrix.component }}:${{ steps.meta.outputs.tag }}

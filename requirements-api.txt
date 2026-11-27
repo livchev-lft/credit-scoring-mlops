@@ -1,0 +1,8 @@
+# Сервинг (backend-образ): только ONNX Runtime, без PyTorch/sklearn — образ ~400 MB
+fastapi==0.136.0
+uvicorn[standard]==0.44.0
+pydantic>=2.9,<3
+onnxruntime==1.24.4
+numpy==2.4.2
+prometheus-client==0.25.0
+redis==7.4.0

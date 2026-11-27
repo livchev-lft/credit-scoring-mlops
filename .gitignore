@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Данные и артефакты — под DVC (см. dvc.yaml, *.dvc)
+/data/raw/UCI_Credit_Card.csv
+/data/processed/
+/models/*.pt
+/models/*.onnx
+/models/*.meta.json
+
+# Отчёты: служебные файлы не коммитим, итоговые JSON-метрики — коммитим
+/reports/_*
+/reports/drift/
+/reports/junit.xml
+/reports/locust*
+
+# Секреты
+**/secrets.env
+**/ml-secrets.env
+*.tfvars
+!*.tfvars.example
+sa.json
+.env
+
+# Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.lock.hcl.bak
+
+# IDE
+.idea/
+.vscode/

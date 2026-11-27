@@ -1,0 +1,351 @@
+{
+  "env": {
+    "platform": "Windows-10-10.0.26200-SP0",
+    "processor": "Intel64 Family 6 Model 151 Stepping 5, GenuineIntel",
+    "cpu_count": 12,
+    "python": "3.11.9",
+    "onnxruntime": "1.24.4"
+  },
+  "cpu_threads": [
+    {
+      "threads": 1,
+      "batch": 1,
+      "runs": 16990,
+      "mean_ms": 0.0289,
+      "p50_ms": 0.0241,
+      "p95_ms": 0.0307,
+      "p99_ms": 0.0902,
+      "rows_per_sec": 34602
+    },
+    {
+      "threads": 1,
+      "batch": 64,
+      "runs": 6589,
+      "mean_ms": 0.0754,
+      "p50_ms": 0.0718,
+      "p95_ms": 0.0913,
+      "p99_ms": 0.1714,
+      "rows_per_sec": 848806
+    },
+    {
+      "threads": 1,
+      "batch": 1024,
+      "runs": 475,
+      "mean_ms": 1.0494,
+      "p50_ms": 0.8368,
+      "p95_ms": 1.5783,
+      "p99_ms": 5.2501,
+      "rows_per_sec": 975796
+    },
+    {
+      "threads": 1,
+      "batch": 4096,
+      "runs": 139,
+      "mean_ms": 3.6032,
+      "p50_ms": 3.4257,
+      "p95_ms": 4.6183,
+      "p99_ms": 6.4354,
+      "rows_per_sec": 1136767
+    },
+    {
+      "threads": 2,
+      "batch": 1,
+      "runs": 18766,
+      "mean_ms": 0.0262,
+      "p50_ms": 0.0244,
+      "p95_ms": 0.0308,
+      "p99_ms": 0.0722,
+      "rows_per_sec": 38168
+    },
+    {
+      "threads": 2,
+      "batch": 64,
+      "runs": 6456,
+      "mean_ms": 0.0769,
+      "p50_ms": 0.0724,
+      "p95_ms": 0.0851,
+      "p99_ms": 0.1544,
+      "rows_per_sec": 832250
+    },
+    {
+      "threads": 2,
+      "batch": 1024,
+      "runs": 677,
+      "mean_ms": 0.7378,
+      "p50_ms": 0.6611,
+      "p95_ms": 0.8744,
+      "p99_ms": 3.6477,
+      "rows_per_sec": 1387910
+    },
+    {
+      "threads": 2,
+      "batch": 4096,
+      "runs": 183,
+      "mean_ms": 2.7414,
+      "p50_ms": 2.5066,
+      "p95_ms": 3.6867,
+      "p99_ms": 7.2325,
+      "rows_per_sec": 1494127
+    },
+    {
+      "threads": 4,
+      "batch": 1,
+      "runs": 18472,
+      "mean_ms": 0.0267,
+      "p50_ms": 0.0212,
+      "p95_ms": 0.0275,
+      "p99_ms": 0.06,
+      "rows_per_sec": 37453
+    },
+    {
+      "threads": 4,
+      "batch": 64,
+      "runs": 7080,
+      "mean_ms": 0.0702,
+      "p50_ms": 0.0601,
+      "p95_ms": 0.0828,
+      "p99_ms": 0.1888,
+      "rows_per_sec": 911681
+    },
+    {
+      "threads": 4,
+      "batch": 1024,
+      "runs": 822,
+      "mean_ms": 0.6079,
+      "p50_ms": 0.507,
+      "p95_ms": 0.8679,
+      "p99_ms": 2.285,
+      "rows_per_sec": 1684488
+    },
+    {
+      "threads": 4,
+      "batch": 4096,
+      "runs": 207,
+      "mean_ms": 2.4224,
+      "p50_ms": 2.0441,
+      "p95_ms": 4.4695,
+      "p99_ms": 7.4254,
+      "rows_per_sec": 1690885
+    },
+    {
+      "threads": 8,
+      "batch": 1,
+      "runs": 19224,
+      "mean_ms": 0.0256,
+      "p50_ms": 0.021,
+      "p95_ms": 0.0259,
+      "p99_ms": 0.0452,
+      "rows_per_sec": 39062
+    },
+    {
+      "threads": 8,
+      "batch": 64,
+      "runs": 6572,
+      "mean_ms": 0.0757,
+      "p50_ms": 0.0576,
+      "p95_ms": 0.0775,
+      "p99_ms": 0.1893,
+      "rows_per_sec": 845443
+    },
+    {
+      "threads": 8,
+      "batch": 1024,
+      "runs": 819,
+      "mean_ms": 0.6095,
+      "p50_ms": 0.4742,
+      "p95_ms": 0.9578,
+      "p99_ms": 3.778,
+      "rows_per_sec": 1680066
+    },
+    {
+      "threads": 8,
+      "batch": 4096,
+      "runs": 253,
+      "mean_ms": 1.9751,
+      "p50_ms": 1.5965,
+      "p95_ms": 3.6104,
+      "p99_ms": 8.3804,
+      "rows_per_sec": 2073819
+    }
+  ],
+  "concurrency": [
+    {
+      "workers": 1,
+      "requests": 104520,
+      "rps": 34840,
+      "p50_ms": 0.0239,
+      "p99_ms": 0.0603
+    },
+    {
+      "workers": 2,
+      "requests": 196960,
+      "rps": 65653,
+      "p50_ms": 0.0252,
+      "p99_ms": 0.067
+    },
+    {
+      "workers": 4,
+      "requests": 306300,
+      "rps": 102100,
+      "p50_ms": 0.0258,
+      "p99_ms": 0.102
+    },
+    {
+      "workers": 8,
+      "requests": 368580,
+      "rps": 122860,
+      "p50_ms": 0.0256,
+      "p99_ms": 0.0486
+    }
+  ],
+  "gpu": {
+    "available": true,
+    "device": "NVIDIA GeForce RTX 3060 Ti",
+    "torch": [
+      {
+        "precision": "fp32",
+        "batch": 1,
+        "runs": 783,
+        "mean_ms": 0.6373,
+        "p50_ms": 0.5676,
+        "p95_ms": 1.2117,
+        "p99_ms": 1.7328,
+        "rows_per_sec": 1569
+      },
+      {
+        "precision": "fp32",
+        "batch": 64,
+        "runs": 808,
+        "mean_ms": 0.6175,
+        "p50_ms": 0.5832,
+        "p95_ms": 0.9877,
+        "p99_ms": 1.4324,
+        "rows_per_sec": 103644
+      },
+      {
+        "precision": "fp32",
+        "batch": 1024,
+        "runs": 804,
+        "mean_ms": 0.6208,
+        "p50_ms": 0.6059,
+        "p95_ms": 0.8178,
+        "p99_ms": 1.2523,
+        "rows_per_sec": 1649485
+      },
+      {
+        "precision": "fp32",
+        "batch": 4096,
+        "runs": 745,
+        "mean_ms": 0.67,
+        "p50_ms": 0.653,
+        "p95_ms": 0.9509,
+        "p99_ms": 1.3063,
+        "rows_per_sec": 6113433
+      },
+      {
+        "precision": "fp32",
+        "batch": 65536,
+        "runs": 169,
+        "mean_ms": 2.974,
+        "p50_ms": 2.7116,
+        "p95_ms": 4.2321,
+        "p99_ms": 6.0666,
+        "rows_per_sec": 22036315
+      },
+      {
+        "precision": "fp16",
+        "batch": 1,
+        "runs": 1024,
+        "mean_ms": 0.487,
+        "p50_ms": 0.429,
+        "p95_ms": 0.762,
+        "p99_ms": 1.2551,
+        "rows_per_sec": 2053
+      },
+      {
+        "precision": "fp16",
+        "batch": 64,
+        "runs": 956,
+        "mean_ms": 0.5219,
+        "p50_ms": 0.4669,
+        "p95_ms": 0.8534,
+        "p99_ms": 1.2231,
+        "rows_per_sec": 122629
+      },
+      {
+        "precision": "fp16",
+        "batch": 1024,
+        "runs": 1120,
+        "mean_ms": 0.4452,
+        "p50_ms": 0.4185,
+        "p95_ms": 0.6063,
+        "p99_ms": 0.7913,
+        "rows_per_sec": 2300090
+      },
+      {
+        "precision": "fp16",
+        "batch": 4096,
+        "runs": 977,
+        "mean_ms": 0.5113,
+        "p50_ms": 0.4638,
+        "p95_ms": 0.7226,
+        "p99_ms": 1.1428,
+        "rows_per_sec": 8010952
+      },
+      {
+        "precision": "fp16",
+        "batch": 65536,
+        "runs": 262,
+        "mean_ms": 1.9067,
+        "p50_ms": 1.8524,
+        "p95_ms": 2.3218,
+        "p99_ms": 2.9386,
+        "rows_per_sec": 34371427
+      }
+    ],
+    "onnx_cuda": "onnxruntime-gpu не установлен — замер GPU выполнен через PyTorch CUDA"
+  },
+  "recommendation": {
+    "target_rps": 500,
+    "slo_p99_ms": 50.0,
+    "options": [
+      {
+        "config": "cpu-2vcpu-4gb",
+        "model_rps_per_pod": 65653,
+        "effective_rps_per_pod": 32826.5,
+        "p99_ms": 0.067,
+        "pods_for_target": 2,
+        "rub_per_hour": 7.4,
+        "rub_per_1m_predictions_at_full_load": 0.031
+      },
+      {
+        "config": "cpu-4vcpu-8gb",
+        "model_rps_per_pod": 102100,
+        "effective_rps_per_pod": 51050.0,
+        "p99_ms": 0.102,
+        "pods_for_target": 2,
+        "rub_per_hour": 14.7,
+        "rub_per_1m_predictions_at_full_load": 0.04
+      },
+      {
+        "config": "cpu-8vcpu-16gb",
+        "model_rps_per_pod": 122860,
+        "effective_rps_per_pod": 61430.0,
+        "p99_ms": 0.0486,
+        "pods_for_target": 2,
+        "rub_per_hour": 29.4,
+        "rub_per_1m_predictions_at_full_load": 0.067
+      },
+      {
+        "config": "gpu-1xT4-4vcpu-16gb (замер на NVIDIA GeForce RTX 3060 Ti)",
+        "model_rps_per_pod": 1569,
+        "batch_rows_per_sec": 22036315,
+        "p99_ms": 1.7328,
+        "pods_for_target": 2,
+        "rub_per_hour": 220.0,
+        "note": "batch=1 упирается в накладные расходы CUDA; GPU выигрывает только в батч-скоринге"
+      }
+    ],
+    "recommended": "cpu-2vcpu-4gb"
+  }
+}

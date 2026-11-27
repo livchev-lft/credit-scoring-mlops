@@ -1,0 +1,79 @@
+# Terraform: fmt/validate/tflint/checkov на PR, plan в комментарий, apply после merge (с approve).
+name: terraform
+
+on:
+  pull_request:
+    paths: ["infrastructure/**", "monitoring/**"]
+  push:
+    branches: [main]
+    paths: ["infrastructure/**", "monitoring/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: 1.10.5 }
+      - run: terraform fmt -check -recursive infrastructure
+      - name: validate all modules & environments
+        run: |
+          for d in infrastructure/modules/* infrastructure/stack infrastructure/environments/*; do
+            echo "== $d"; terraform -chdir=$d init -backend=false -input=false >/dev/null && terraform -chdir=$d validate
+          done
+      - uses: terraform-linters/setup-tflint@v4
+      - run: tflint --recursive --chdir infrastructure
+
+  plan-apply:
+    needs: validate
+    runs-on: ubuntu-latest
+    strategy:
+      max-parallel: 1
+      matrix:
+        env: [staging, production]
+    environment: ${{ github.event_name == 'push' && format('infra-{0}', matrix.env) || '' }}
+    defaults:
+      run:
+        working-directory: infrastructure/environments/${{ matrix.env }}
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.TF_STATE_ACCESS_KEY }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.TF_STATE_SECRET_KEY }}
+      YC_SERVICE_ACCOUNT_KEY_FILE: ${{ github.workspace }}/sa.json
+      TF_VAR_cloud_id: ${{ vars.YC_CLOUD_ID }}
+      TF_VAR_folder_id: ${{ vars.YC_FOLDER_ID }}
+      TF_VAR_master_allowed_cidrs: ${{ vars.MASTER_ALLOWED_CIDRS }}
+      TF_VAR_redis_password: ${{ secrets.REDIS_PASSWORD }}
+      TF_VAR_grafana_admin_password: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
+      TF_VAR_telegram_bot_token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: 1.10.5 }
+      - name: SA key
+        working-directory: .
+        env:
+          SA_KEY: ${{ secrets.YC_TF_SA_KEY_JSON }}
+        run: |
+          umask 077; printf '%s' "$SA_KEY" > sa.json
+          curl -sSL https://storage.yandexcloud.net/yandexcloud-yc/install.sh | bash -s -- -i "$HOME/yc" -n
+          echo "$HOME/yc/bin" >> "$GITHUB_PATH"
+      - run: terraform init -input=false
+      - id: plan
+        run: terraform plan -input=false -out=tfplan -no-color | tee plan.txt
+      - name: Plan -> PR comment
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const plan = fs.readFileSync('infrastructure/environments/${{ matrix.env }}/plan.txt', 'utf8').slice(-60000);
+            github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number,
+              body: `### terraform plan: ${{ matrix.env }}\n\`\`\`\n${plan}\n\`\`\`` });
+      - name: Apply
+        if: github.event_name == 'push'
+        run: terraform apply -input=false tfplan

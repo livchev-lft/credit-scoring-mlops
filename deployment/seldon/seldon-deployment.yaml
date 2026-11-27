@@ -1,0 +1,50 @@
+# (Опционально) Seldon Core v1: управление жизненным циклом моделей.
+# ONNX-модели обслуживаются prepackaged Triton-сервером прямо из Object Storage (без своего образа).
+#   - predictors[champion] 90% / predictors[challenger] 10% — A/B-тест версий
+#   - predictors[shadow] — новая модель получает копию трафика, ответы не возвращаются клиенту
+# Метрики Seldon (seldon_api_executor_*) собираются Prometheus; запросы/ответы можно логировать в Loki.
+apiVersion: machinelearning.seldon.io/v1
+kind: SeldonDeployment
+metadata:
+  name: credit-scoring
+  namespace: credit-scoring-staging
+spec:
+  protocol: v2
+  predictors:
+    - name: champion
+      traffic: 90
+      replicas: 2
+      graph:
+        name: model
+        implementation: TRITON_SERVER
+        modelUri: s3://cs-staging-models-b1gyyyyy/triton/credit_nn
+        envSecretRefName: seldon-s3-secret
+      componentSpecs:
+        - spec:
+            containers:
+              - name: model
+                resources:
+                  requests: { cpu: 500m, memory: 512Mi }
+                  limits: { cpu: "1", memory: 1Gi }
+      labels:
+        version: v2.0-nn
+    - name: challenger
+      traffic: 10
+      replicas: 1
+      graph:
+        name: model
+        implementation: TRITON_SERVER
+        modelUri: s3://cs-staging-models-b1gyyyyy/triton/credit_nn_pruned
+        envSecretRefName: seldon-s3-secret
+      labels:
+        version: v2.1-nn-pruned
+    - name: shadow
+      shadow: true
+      replicas: 1
+      graph:
+        name: model
+        implementation: TRITON_SERVER
+        modelUri: s3://cs-staging-models-b1gyyyyy/triton/credit_nn_candidate
+        envSecretRefName: seldon-s3-secret
+      labels:
+        version: candidate

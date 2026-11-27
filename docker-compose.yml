@@ -1,0 +1,110 @@
+# Локальный стенд всей системы: API (+Redis-кеш), frontend, Prometheus, Alertmanager,
+# Pushgateway, Grafana, Loki, Promtail. Модели берутся из локального каталога models/.
+#
+#   docker compose up -d --build
+#   UI:          http://localhost:8080
+#   API docs:    http://localhost:8000/docs
+#   Grafana:     http://localhost:3000  (admin / admin)
+#   Prometheus:  http://localhost:9090   Alertmanager: http://localhost:9093
+x-logging: &promtail-logging
+  labels:
+    logging: promtail
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: deployment/docker/Dockerfile.api
+      args: { MODEL_SOURCE: local }
+    image: credit-scoring-api:local
+    environment:
+      ENVIRONMENT: local
+      REDIS_URL: redis://redis:6379/0
+      CHALLENGER_MODE: shadow
+      CHALLENGER_MODEL: credit_nn_pruned.onnx
+      WEB_CONCURRENCY: "2"
+    ports: ["8000:8000"]
+    depends_on: [redis]
+    labels: { logging: promtail, app: credit-scoring-api }
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: deployment/docker/Dockerfile.frontend
+    image: credit-scoring-frontend:local
+    environment:
+      API_UPSTREAM: api:8000
+    ports: ["8080:8080"]
+    depends_on: [api]
+    labels: { logging: promtail, app: credit-scoring-frontend }
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.2-alpine
+    command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru", "--save", ""]
+    labels: { logging: promtail, app: redis }
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d", "--web.enable-lifecycle"]
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports: ["9090:9090"]
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    volumes:
+      - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./monitoring/alertmanager/telegram-bot-token.example:/etc/alertmanager/secrets/telegram-bot-token:ro
+    ports: ["9093:9093"]
+
+  pushgateway:
+    image: prom/pushgateway:v1.10.0
+    ports: ["9091:9091"]
+
+  loki:
+    image: grafana/loki:3.2.1
+    command: ["-config.file=/etc/loki/config.yml"]
+    volumes:
+      - ./monitoring/loki/loki-config.yml:/etc/loki/config.yml:ro
+      - ./monitoring/loki/rules:/etc/loki/rules:ro
+    ports: ["3100:3100"]
+
+  promtail:
+    image: grafana/promtail:3.2.1
+    command: ["-config.file=/etc/promtail/config.yml"]
+    volumes:
+      - ./monitoring/promtail/promtail-config.yml:/etc/promtail/config.yml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on: [loki]
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["3000:3000"]
+    depends_on: [prometheus, loki]
+
+  # Разовый прогон дрифт-монитора по логам из Loki (docker compose run --rm drift-monitor)
+  drift-monitor:
+    profiles: [jobs]
+    build:
+      context: .
+      dockerfile: deployment/docker/Dockerfile.trainer
+    image: credit-scoring-trainer:local
+    command: ["scripts/monitoring/drift_monitor.py", "--source=loki", "--loki-url=http://loki:3100",
+              "--pushgateway=pushgateway:9091", "--window-hours=1"]
+    volumes:
+      - ./data:/workspace/data:ro
+      - ./models:/workspace/models:ro
+      - ./reports:/workspace/reports
+    depends_on: [loki, pushgateway]

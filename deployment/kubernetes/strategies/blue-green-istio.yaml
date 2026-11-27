@@ -1,0 +1,62 @@
+# Blue-Green через Istio: две полные копии сервиса (blue/green), переключение трафика
+# мгновенной сменой весов VirtualService. Скрипт scripts/deploy/blue_green.sh:
+#   1) деплоит неактивный цвет с новым образом;
+#   2) ждёт readiness и гоняет smoke-тесты через заголовок x-target-color (обходит основной роутинг);
+#   3) переключает 100% трафика; старый цвет остаётся поднятым для мгновенного отката.
+apiVersion: networking.istio.io/v1beta1
+kind: Gateway
+metadata:
+  name: credit-scoring-gateway
+  namespace: istio-ingress
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+    - port: { number: 443, name: https, protocol: HTTPS }
+      tls:
+        mode: SIMPLE
+        credentialName: credit-scoring-tls
+      hosts: ["credit-scoring.example.ru"]
+---
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: credit-scoring-api-bg
+spec:
+  host: credit-scoring-api
+  subsets:
+    - name: blue
+      labels: { color: blue }
+    - name: green
+      labels: { color: green }
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: credit-scoring-api-bg
+spec:
+  hosts: ["credit-scoring.example.ru", "credit-scoring-api"]
+  gateways: ["istio-ingress/credit-scoring-gateway", "mesh"]
+  http:
+    # Тестовый доступ к конкретному цвету (smoke-тесты до переключения)
+    - name: explicit-color
+      match:
+        - headers:
+            x-target-color: { exact: green }
+      route:
+        - destination: { host: credit-scoring-api, subset: green }
+    - name: explicit-blue
+      match:
+        - headers:
+            x-target-color: { exact: blue }
+      route:
+        - destination: { host: credit-scoring-api, subset: blue }
+    - name: live
+      match:
+        - uri: { prefix: /api/ }
+      rewrite: { uri: / }
+      route:
+        - destination: { host: credit-scoring-api, subset: blue }
+          weight: 100
+        - destination: { host: credit-scoring-api, subset: green }
+          weight: 0

@@ -1,0 +1,49 @@
+# Маршрутизация алертов: critical -> Telegram дежурного + webhook (авто-rollback через GitHub repository_dispatch),
+# warning -> Telegram канал команды, info -> только в Grafana/Alertmanager UI.
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: telegram-team
+  group_by: [alertname, namespace]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: [severity="critical"]
+      receiver: telegram-oncall
+      repeat_interval: 30m
+      continue: true
+    - matchers: [severity="critical", alertname=~"ApiHighErrorRate|RejectRateAnomaly"]
+      receiver: rollback-webhook
+    - matchers: [severity="info"]
+      receiver: "null"
+
+inhibit_rules:
+  # Если API лежит целиком — не шумим производными алертами
+  - source_matchers: [alertname="ApiDown"]
+    target_matchers: [alertname=~"ApiHighLatencyP95|ApiNoTraffic|ApiHighErrorRate"]
+    equal: [namespace]
+
+receivers:
+  - name: "null"
+  - name: telegram-team
+    telegram_configs:
+      - bot_token_file: /etc/alertmanager/secrets/telegram-bot-token
+        chat_id: -1001234567890
+        parse_mode: HTML
+        message: |
+          {{ range .Alerts }}<b>{{ .Status | toUpper }}</b> [{{ .Labels.severity }}] {{ .Annotations.summary }}
+          {{ .Annotations.description }}
+          runbook: {{ .Annotations.runbook_url }}
+          {{ end }}
+  - name: telegram-oncall
+    telegram_configs:
+      - bot_token_file: /etc/alertmanager/secrets/telegram-bot-token
+        chat_id: -1009876543210
+        parse_mode: HTML
+  - name: rollback-webhook
+    webhook_configs:
+      # Небольшой relay-сервис превращает алерт в repository_dispatch(rollback-production)
+      - url: http://alert-relay.monitoring.svc:8080/github-rollback
+        send_resolved: false

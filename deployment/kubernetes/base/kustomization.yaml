@@ -1,0 +1,40 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: credit-scoring
+    includeSelectors: false
+
+resources:
+  - api.yaml
+  - frontend.yaml
+  - ingress.yaml
+  - network-policies.yaml
+  - drift-monitor.yaml
+  - prometheus-rules.yaml
+
+# ConfigMap с хэш-суффиксом: изменение конфигурации => новое имя => rolling update подов
+configMapGenerator:
+  - name: credit-scoring-api-config
+    literals:
+      - ENVIRONMENT=base
+      - LOG_LEVEL=INFO
+      - LOG_FEATURES=true
+      - CHAMPION_MODEL=credit_nn.onnx
+      - CHALLENGER_MODEL=credit_nn_pruned.onnx
+      - CHALLENGER_VERSION=v2.1-nn-pruned
+      - CHALLENGER_MODE=off
+      - AB_WEIGHT=0.1
+      - CACHE_TTL_SECONDS=300
+      - ORT_THREADS=1
+      - WEB_CONCURRENCY=2
+      - MAX_BATCH=1000
+  - name: ml-jobs-config
+    literals:
+      - PUSHGATEWAY_URL=http://prometheus-pushgateway.monitoring.svc:9091
+      - LOKI_URL=http://loki-gateway.monitoring.svc
+      - MLFLOW_TRACKING_URI=http://mlflow.mlops.svc:5000
+      - AWS_ENDPOINT_URL=https://storage.yandexcloud.net
+      - AWS_DEFAULT_REGION=ru-central1
+      - DRIFT_THRESHOLD=0.3

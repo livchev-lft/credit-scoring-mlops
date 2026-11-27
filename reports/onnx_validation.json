@@ -1,0 +1,60 @@
+{
+  "onnx": "models/credit_nn.onnx",
+  "auc": 0.7834,
+  "checks": [
+    {
+      "check": "onnx.checker",
+      "passed": true,
+      "detail": "пакет onnx не установлен — проверка пропущена"
+    },
+    {
+      "check": "input signature",
+      "passed": true,
+      "detail": "features ['batch', 23] tensor(float)"
+    },
+    {
+      "check": "output signature",
+      "passed": true,
+      "detail": "default_probability ['batch']"
+    },
+    {
+      "check": "ROC-AUC >= min_auc",
+      "passed": true,
+      "detail": "0.7834 (min 0.75)"
+    },
+    {
+      "check": "max |torch - onnx|",
+      "passed": true,
+      "detail": "5.36e-07 (tol 1e-04)"
+    },
+    {
+      "check": "class agreement",
+      "passed": true,
+      "detail": "100.0000%"
+    },
+    {
+      "check": "AUC torch == AUC onnx",
+      "passed": true,
+      "detail": "0.78336 vs 0.78336"
+    },
+    {
+      "check": "batch=1",
+      "passed": true,
+      "detail": "p=0.899729"
+    },
+    {
+      "check": "batch=large",
+      "passed": true,
+      "detail": "11475 строк"
+    },
+    {
+      "check": "extreme inputs finite & in [0,1]",
+      "passed": true,
+      "detail": [
+        0.4327999949455261,
+        0.9829000234603882
+      ]
+    }
+  ],
+  "passed": true
+}

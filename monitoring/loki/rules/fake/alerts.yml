@@ -1,0 +1,25 @@
+# Алерты на основе логов (Loki ruler). Тенант "fake" — режим без auth.
+groups:
+  - name: credit-scoring-logs
+    rules:
+      - alert: ApiErrorLogsSpike
+        expr: sum(count_over_time({app="credit-scoring-api"} | json | level="ERROR" [5m])) > 10
+        for: 5m
+        labels: { severity: warning, team: mlops }
+        annotations:
+          summary: "Всплеск ERROR-логов API: {{ $value }} за 5 минут"
+          runbook_url: "docs/RUNBOOK.md#apierrorlogsspike"
+      - alert: UnhandledExceptions
+        expr: sum(count_over_time({app="credit-scoring-api"} |= "unhandled error" [10m])) > 0
+        for: 0m
+        labels: { severity: critical, team: mlops }
+        annotations:
+          summary: "Необработанные исключения в API"
+          runbook_url: "docs/RUNBOOK.md#apihigherrorrate"
+      - alert: ModelLoadFailure
+        expr: sum(count_over_time({app="credit-scoring-api"} |~ "ONNX-модель не найдена|InvalidProtobuf|Fail to load" [10m])) > 0
+        for: 0m
+        labels: { severity: critical, team: ml }
+        annotations:
+          summary: "Ошибка загрузки модели в API"
+          runbook_url: "docs/RUNBOOK.md#apidown"

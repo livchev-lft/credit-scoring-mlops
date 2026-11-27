@@ -1,0 +1,55 @@
+{
+  "ort_threads": 1,
+  "variants": [
+    {
+      "variant": "onnx fp32 (naive export)",
+      "path": "models/credit_nn_unfused.onnx",
+      "size_kb": 59.9,
+      "roc_auc": 0.7834,
+      "f1": 0.5447,
+      "p50_ms_batch1": 0.0147,
+      "p50_ms_batch256": 0.2765
+    },
+    {
+      "variant": "onnx fp32 (BN fused)",
+      "path": "models/credit_nn.onnx",
+      "size_kb": 54.5,
+      "roc_auc": 0.7834,
+      "f1": 0.5539,
+      "p50_ms_batch1": 0.0085,
+      "p50_ms_batch256": 0.1131
+    },
+    {
+      "variant": "onnx pruned fp32",
+      "path": "models/credit_nn_pruned.onnx",
+      "size_kb": 18.2,
+      "roc_auc": 0.7814,
+      "f1": 0.5566,
+      "p50_ms_batch1": 0.0114,
+      "p50_ms_batch256": 0.0712
+    },
+    {
+      "variant": "onnx int8",
+      "path": "models/credit_nn_int8.onnx",
+      "size_kb": 22.1,
+      "roc_auc": 0.7832,
+      "f1": 0.5543,
+      "p50_ms_batch1": 0.0113,
+      "p50_ms_batch256": 0.1076
+    },
+    {
+      "variant": "onnx pruned int8",
+      "path": "models/credit_nn_pruned_int8.onnx",
+      "size_kb": 12.2,
+      "roc_auc": 0.7805,
+      "f1": 0.5537,
+      "p50_ms_batch1": 0.0106,
+      "p50_ms_batch256": 0.0667
+    }
+  ],
+  "env": {
+    "platform": "Linux (Docker python:3.11-slim, WSL2)",
+    "python": "3.11",
+    "onnxruntime": "1.24.4"
+  }
+}

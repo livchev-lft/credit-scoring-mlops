@@ -1,0 +1,201 @@
+# СГЕНЕРИРОВАНО scripts/monitoring/gen_prometheus_rule.py из monitoring/prometheus/alerts.yml — не редактировать
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: credit-scoring-alerts
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+  - name: credit-scoring-api.slo
+    rules:
+    - alert: ApiDown
+      expr: sum(up{job=~".*credit-scoring-api.*"}) == 0
+      for: 1m
+      labels:
+        severity: critical
+        team: mlops
+      annotations:
+        summary: API кредитного скоринга недоступен
+        description: Ни один под API не отвечает на scrape уже 1 минуту.
+        runbook_url: docs/RUNBOOK.md#apidown
+    - alert: ApiHighErrorRate
+      expr: "sum(rate(http_requests_total{endpoint=~\"/v1/predict.*\",status=~\"5..\"}[5m]))\n  / clamp_min(sum(rate(http_requests_total{endpoint=~\"\
+        /v1/predict.*\"}[5m])), 1e-9) > 0.01\n"
+      for: 5m
+      labels:
+        severity: critical
+        team: mlops
+      annotations:
+        summary: Доля 5xx на /v1/predict {{ $value | humanizePercentage }} (> 1%)
+        description: SLO доступности 99% под угрозой.
+        runbook_url: docs/RUNBOOK.md#apihigherrorrate
+    - alert: ApiHighLatencyP95
+      expr: 'histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{endpoint="/v1/predict"}[5m]))) > 0.1
+
+        '
+      for: 10m
+      labels:
+        severity: warning
+        team: mlops
+      annotations:
+        summary: p95 латентности /v1/predict = {{ $value | humanizeDuration }} (> 100ms)
+        runbook_url: docs/RUNBOOK.md#apihighlatency
+    - alert: ApiNoTraffic
+      expr: sum(rate(http_requests_total{endpoint="/v1/predict"}[15m])) == 0
+      for: 15m
+      labels:
+        severity: warning
+        team: mlops
+      annotations:
+        summary: Нет запросов скоринга 15 минут
+        description: Возможна проблема в ingress/DNS или у вызывающих систем.
+        runbook_url: docs/RUNBOOK.md#apinotraffic
+    - alert: InputValidationErrorsSpike
+      expr: "sum(rate(model_input_validation_errors_total[10m]))\n  / clamp_min(sum(rate(http_requests_total{endpoint=~\"/v1/predict.*\"}[10m])),\
+        \ 1e-9) > 0.05\n"
+      for: 10m
+      labels:
+        severity: warning
+        team: mlops
+      annotations:
+        summary: '> 5% запросов отклоняются валидацией'
+        description: Вероятно, изменился контракт у вызывающей системы (новый формат полей).
+        runbook_url: docs/RUNBOOK.md#inputvalidationerrorsspike
+  - name: credit-scoring-model.quality
+    rules:
+    - alert: PredictionScoreShift
+      expr: "abs(\n  (sum(rate(model_prediction_score_sum[1h])) / sum(rate(model_prediction_score_count[1h])))\n  - (sum(rate(model_prediction_score_sum[1h]\
+        \ offset 7d)) / sum(rate(model_prediction_score_count[1h] offset 7d)))\n) > 0.08\n"
+      for: 30m
+      labels:
+        severity: warning
+        team: ml
+      annotations:
+        summary: Средняя вероятность дефолта сместилась на {{ $value | humanize }} относительно прошлой недели
+        runbook_url: docs/RUNBOOK.md#predictionscoreshift
+    - alert: RejectRateAnomaly
+      expr: 'sum(rate(model_predictions_total{decision="reject"}[1h])) / clamp_min(sum(rate(model_predictions_total[1h])), 1e-9) > 0.45
+
+        '
+      for: 30m
+      labels:
+        severity: critical
+        team: ml
+      annotations:
+        summary: Доля отказов {{ $value | humanizePercentage }} (норма ~25-30%)
+        description: Модель отклоняет аномально много заявок — прямой бизнес-ущерб.
+        runbook_url: docs/RUNBOOK.md#rejectrateanomaly
+    - alert: DataDriftDetected
+      expr: max(credit_scoring_data_drift_share) > 0.3
+      for: 0m
+      labels:
+        severity: warning
+        team: ml
+      annotations:
+        summary: 'Data drift: дрейфуют {{ $value | humanizePercentage }} признаков'
+        description: Evidently зафиксировал дрифт в > 30% признаков. Airflow-сенсор инициирует переобучение.
+        runbook_url: docs/RUNBOOK.md#datadriftdetected
+    - alert: PredictionDriftDetected
+      expr: max(credit_scoring_prediction_drift_score) > 0.1
+      for: 0m
+      labels:
+        severity: warning
+        team: ml
+      annotations:
+        summary: Дрифт распределения предсказаний (PSI={{ $value | humanize }})
+        runbook_url: docs/RUNBOOK.md#datadriftdetected
+    - alert: ModelPerformanceDecay
+      expr: 'max(credit_scoring_model_roc_auc{window="labeled_30d"}) < 0.74
+
+        '
+      for: 0m
+      labels:
+        severity: critical
+        team: ml
+      annotations:
+        summary: ROC-AUC на размеченных данных упал до {{ $value | humanize }} (порог 0.74)
+        description: 'Concept drift: связь признаков и дефолта изменилась. Требуется переобучение и ревью модели.'
+        runbook_url: docs/RUNBOOK.md#modelperformancedecay
+    - alert: DriftMonitorStale
+      expr: time() - max(credit_scoring_drift_last_run_timestamp_seconds) > 3 * 3600
+      for: 10m
+      labels:
+        severity: warning
+        team: mlops
+      annotations:
+        summary: Дрифт-монитор не отчитывался более 3 часов
+        runbook_url: docs/RUNBOOK.md#driftmonitorstale
+    - alert: ShadowModelDisagreement
+      expr: 'sum(rate(shadow_decision_disagreement_total[1h])) / clamp_min(sum(rate(model_predictions_total[1h])), 1e-9) > 0.1
+
+        '
+      for: 1h
+      labels:
+        severity: info
+        team: ml
+      annotations:
+        summary: Shadow-модель расходится с champion в {{ $value | humanizePercentage }} решений
+        runbook_url: docs/RUNBOOK.md#shadowmodeldisagreement
+  - name: credit-scoring-infra
+    rules:
+    - alert: PodCrashLooping
+      expr: increase(kube_pod_container_status_restarts_total{namespace=~"credit-scoring-.*"}[15m]) > 3
+      for: 5m
+      labels:
+        severity: critical
+        team: mlops
+      annotations:
+        summary: Под {{ $labels.pod }} перезапускается ({{ $value }} раз за 15 мин)
+        runbook_url: docs/RUNBOOK.md#podcrashlooping
+    - alert: HpaMaxedOut
+      expr: "kube_horizontalpodautoscaler_status_current_replicas{namespace=~\"credit-scoring-.*\"}\n  >= kube_horizontalpodautoscaler_spec_max_replicas{namespace=~\"\
+        credit-scoring-.*\"}\n"
+      for: 15m
+      labels:
+        severity: warning
+        team: mlops
+      annotations:
+        summary: HPA {{ $labels.horizontalpodautoscaler }} упёрся в maxReplicas
+        runbook_url: docs/RUNBOOK.md#hpamaxedout
+    - alert: ContainerMemoryNearLimit
+      expr: "max by (namespace, pod, container) (container_memory_working_set_bytes{namespace=~\"credit-scoring-.*\",container!=\"\"})\n  / max\
+        \ by (namespace, pod, container) (kube_pod_container_resource_limits{resource=\"memory\",namespace=~\"credit-scoring-.*\"}) > 0.9\n"
+      for: 10m
+      labels:
+        severity: warning
+        team: mlops
+      annotations:
+        summary: '{{ $labels.pod }}: память > 90% лимита'
+        runbook_url: docs/RUNBOOK.md#containermemorynearlimit
+    - alert: NodeHighCpu
+      expr: 1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) > 0.85
+      for: 15m
+      labels:
+        severity: warning
+        team: mlops
+      annotations:
+        summary: 'Нода {{ $labels.instance }}: CPU > 85% 15 минут'
+        runbook_url: docs/RUNBOOK.md#nodehighcpu
+    - alert: NodeDiskFilling
+      expr: 'node_filesystem_avail_bytes{mountpoint="/",fstype!="tmpfs"} / node_filesystem_size_bytes{mountpoint="/",fstype!="tmpfs"} < 0.1
+
+        '
+      for: 10m
+      labels:
+        severity: critical
+        team: mlops
+      annotations:
+        summary: 'Нода {{ $labels.instance }}: свободно < 10% диска'
+        runbook_url: docs/RUNBOOK.md#nodediskfilling
+    - alert: RedisCacheUnavailable
+      expr: 'sum(rate(prediction_cache_total[10m])) == 0 and sum(rate(model_predictions_total[10m])) > 1
+
+        '
+      for: 15m
+      labels:
+        severity: info
+        team: mlops
+      annotations:
+        summary: Кеш Redis не используется (деградация до работы без кеша)
+        runbook_url: docs/RUNBOOK.md#rediscacheunavailable

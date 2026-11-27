@@ -1,0 +1,89 @@
+# DVC-пайплайн: dvc repro воспроизводит модель от сырых данных до валидированного ONNX.
+# Результаты (data/processed, models/*) версионируются в Object Storage (remote "yandex"),
+# dvc.lock фиксирует хэши — Docker-образ API подтягивает ровно ту модель, что в dvc.lock.
+stages:
+  prepare:
+    cmd: python -m credit_scoring.data --drift ${prepare.drift}
+    deps:
+      - data/raw/UCI_Credit_Card.csv
+      - src/credit_scoring/data.py
+      - src/credit_scoring/schema.py
+    params:
+      - prepare
+    outs:
+      - data/processed/train.csv
+      - data/processed/val.csv
+      - data/processed/test.csv
+      - data/processed/current.csv
+    metrics:
+      - data/processed/stats.json:
+          cache: false
+
+  train:
+    cmd: python -m credit_scoring.train
+    deps:
+      - data/processed/train.csv
+      - data/processed/val.csv
+      - data/processed/test.csv
+      - src/credit_scoring/model.py
+      - src/credit_scoring/train.py
+    params:
+      - train
+    outs:
+      - models/credit_nn.pt
+    metrics:
+      - reports/train_metrics.json:
+          cache: false
+
+  export_onnx:
+    cmd: python scripts/model/onnx_conversion.py --opset ${onnx.opset} --export-unfused models/credit_nn_unfused.onnx
+    deps:
+      - models/credit_nn.pt
+      - scripts/model/onnx_conversion.py
+    outs:
+      - models/credit_nn.onnx
+      - models/credit_nn.meta.json
+      - models/credit_nn_unfused.onnx
+    metrics:
+      - reports/onnx_conversion.json:
+          cache: false
+
+  validate_onnx:
+    cmd: python scripts/model/validate_onnx.py --onnx models/credit_nn.onnx --ckpt models/credit_nn.pt
+    deps:
+      - models/credit_nn.onnx
+      - models/credit_nn.pt
+      - scripts/model/validate_onnx.py
+    params:
+      - validate
+    metrics:
+      - reports/onnx_validation.json:
+          cache: false
+
+  prune:
+    cmd: python scripts/model/prune.py
+    deps:
+      - models/credit_nn.pt
+      - scripts/model/prune.py
+    params:
+      - optimize
+    outs:
+      - models/credit_nn_pruned.pt
+      - models/credit_nn_pruned.onnx
+      - models/credit_nn_pruned.meta.json
+    metrics:
+      - reports/optimization_torch.json:
+          cache: false
+
+  quantize:
+    cmd: python scripts/model/quantize_onnx.py
+    deps:
+      - models/credit_nn.onnx
+      - models/credit_nn_pruned.onnx
+      - scripts/model/quantize_onnx.py
+    outs:
+      - models/credit_nn_int8.onnx
+      - models/credit_nn_pruned_int8.onnx
+    metrics:
+      - reports/optimization_onnx.json:
+          cache: false

@@ -1,0 +1,203 @@
+# Canary-релиз через Argo Rollouts + Istio с автоматическим rollback.
+# Rollout заменяет Deployment credit-scoring-api (workloadRef — шаблон пода берётся из Deployment,
+# сам Deployment масштабируется в 0 после миграции).
+#
+# Шаги: 5% -> анализ -> 20% -> анализ -> 50% -> анализ -> 100%.
+# На каждом шаге AnalysisTemplate проверяет метрики canary-версии в Prometheus; при провале
+# Argo Rollouts автоматически возвращает 100% трафика на stable (abort = rollback).
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: credit-scoring-api
+spec:
+  replicas: 3
+  revisionHistoryLimit: 5
+  workloadRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: credit-scoring-api
+    scaleDown: progressively
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: credit-scoring-api
+  strategy:
+    canary:
+      canaryService: credit-scoring-api-canary
+      stableService: credit-scoring-api-stable
+      trafficRouting:
+        istio:
+          virtualService:
+            name: credit-scoring-api
+            routes: [primary]
+          destinationRule:
+            name: credit-scoring-api
+            canarySubsetName: canary
+            stableSubsetName: stable
+      # фоновый анализ на протяжении всего релиза — мгновенный abort при всплеске ошибок
+      analysis:
+        templates:
+          - templateName: credit-scoring-error-rate
+        startingStep: 1
+        args:
+          - name: canary-hash
+            valueFrom:
+              podTemplateHashValue: Latest
+      steps:
+        - setWeight: 5
+        - pause: { duration: 5m }
+        - analysis:
+            templates:
+              - templateName: credit-scoring-canary-health
+            args:
+              - name: canary-hash
+                valueFrom:
+                  podTemplateHashValue: Latest
+        - setWeight: 20
+        - pause: { duration: 10m }
+        - analysis:
+            templates:
+              - templateName: credit-scoring-canary-health
+            args:
+              - name: canary-hash
+                valueFrom:
+                  podTemplateHashValue: Latest
+        - setWeight: 50
+        - pause: { duration: 10m }
+        - analysis:
+            templates:
+              - templateName: credit-scoring-canary-health
+            args:
+              - name: canary-hash
+                valueFrom:
+                  podTemplateHashValue: Latest
+        - setWeight: 100
+      abortScaleDownDelaySeconds: 600
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: credit-scoring-canary-health
+spec:
+  args:
+    - name: canary-hash
+    - name: prometheus
+      value: http://kube-prometheus-stack-prometheus.monitoring.svc:9090
+  metrics:
+    # 1. Доля успешных ответов canary >= 99.5%
+    - name: success-rate
+      interval: 1m
+      count: 5
+      failureLimit: 1
+      successCondition: result[0] >= 0.995 || isNaN(result[0])
+      provider:
+        prometheus:
+          address: "{{args.prometheus}}"
+          query: |
+            sum(rate(http_requests_total{endpoint=~"/v1/predict.*",status!~"5..",pod=~".*-{{args.canary-hash}}-.*"}[2m]))
+            /
+            sum(rate(http_requests_total{endpoint=~"/v1/predict.*",pod=~".*-{{args.canary-hash}}-.*"}[2m]))
+    # 2. p95 латентности canary < 100 мс
+    - name: latency-p95
+      interval: 1m
+      count: 5
+      failureLimit: 1
+      successCondition: result[0] < 0.1 || isNaN(result[0])
+      provider:
+        prometheus:
+          address: "{{args.prometheus}}"
+          query: |
+            histogram_quantile(0.95, sum by (le) (
+              rate(http_request_duration_seconds_bucket{endpoint="/v1/predict",pod=~".*-{{args.canary-hash}}-.*"}[2m])))
+    # 3. Бизнес-guardrail: доля отказов canary не уходит от stable более чем на 5 п.п.
+    #    (новая модель не должна внезапно начать отказывать всем подряд)
+    - name: reject-rate-shift
+      interval: 2m
+      count: 3
+      failureLimit: 1
+      successCondition: result[0] < 0.05 || isNaN(result[0])
+      provider:
+        prometheus:
+          address: "{{args.prometheus}}"
+          query: |
+            abs(
+              sum(rate(model_predictions_total{decision="reject",pod=~".*-{{args.canary-hash}}-.*"}[10m]))
+              / sum(rate(model_predictions_total{pod=~".*-{{args.canary-hash}}-.*"}[10m]))
+              -
+              sum(rate(model_predictions_total{decision="reject",pod!~".*-{{args.canary-hash}}-.*"}[10m]))
+              / sum(rate(model_predictions_total{pod!~".*-{{args.canary-hash}}-.*"}[10m]))
+            )
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: credit-scoring-error-rate
+spec:
+  args:
+    - name: canary-hash
+  metrics:
+    - name: error-rate
+      interval: 30s
+      failureLimit: 2
+      successCondition: result[0] < 0.02 || isNaN(result[0])
+      provider:
+        prometheus:
+          address: http://kube-prometheus-stack-prometheus.monitoring.svc:9090
+          query: |
+            sum(rate(http_requests_total{status=~"5..",pod=~".*-{{args.canary-hash}}-.*"}[1m]))
+            / sum(rate(http_requests_total{pod=~".*-{{args.canary-hash}}-.*"}[1m]))
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: credit-scoring-api-stable
+spec:
+  selector:
+    app.kubernetes.io/name: credit-scoring-api
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: credit-scoring-api-canary
+spec:
+  selector:
+    app.kubernetes.io/name: credit-scoring-api
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: credit-scoring-api
+spec:
+  hosts: [credit-scoring-api]
+  http:
+    - name: primary
+      route:
+        - destination: { host: credit-scoring-api, subset: stable }
+          weight: 100
+        - destination: { host: credit-scoring-api, subset: canary }
+          weight: 0
+      retries:
+        attempts: 2
+        perTryTimeout: 2s
+        retryOn: 5xx,reset,connect-failure
+---
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: credit-scoring-api
+spec:
+  host: credit-scoring-api
+  trafficPolicy:
+    outlierDetection:            # автоматически выбрасываем из балансировки поды, отдающие 5xx
+      consecutive5xxErrors: 5
+      interval: 10s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+  subsets:
+    - name: stable
+      labels: {}
+    - name: canary
+      labels: {}

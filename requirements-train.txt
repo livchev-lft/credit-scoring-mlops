@@ -1,0 +1,14 @@
+# Обучение / оптимизация / мониторинг дрифта (trainer-образ, Airflow-задачи)
+# torch ставится отдельно в Dockerfile.trainer (CPU или CUDA-колесо в зависимости от build-arg)
+numpy==2.4.2
+pandas==3.0.0
+scikit-learn==1.8.0
+scipy==1.17.0
+pyyaml==6.0.3
+onnx>=1.17,<2
+onnxruntime==1.24.4
+evidently>=0.7,<0.8
+mlflow-skinny>=2.16,<4
+boto3>=1.35,<2
+prometheus-client==0.25.0
+dvc[s3]>=3.50,<4

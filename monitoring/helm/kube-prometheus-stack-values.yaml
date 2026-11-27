@@ -1,0 +1,95 @@
+# Значения для helm chart kube-prometheus-stack (подключаются Terraform-модулем monitoring).
+# Правила алертов — PrometheusRule из deployment/kubernetes/base (лейбл release=kube-prometheus-stack).
+fullnameOverride: kube-prometheus-stack
+
+prometheus:
+  prometheusSpec:
+    replicas: 2                          # HA: две реплики, Alertmanager дедуплицирует алерты
+    scrapeInterval: 15s
+    evaluationInterval: 30s
+    ruleSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    resources:
+      requests: { cpu: 500m, memory: 2Gi }
+      limits: { memory: 4Gi }
+    nodeSelector: { workload-type: cpu }
+
+alertmanager:
+  alertmanagerSpec:
+    replicas: 2
+    secrets: [alertmanager-telegram]     # /etc/alertmanager/secrets/alertmanager-telegram/bot-token
+  config:
+    global: { resolve_timeout: 5m }
+    route:
+      receiver: telegram-team
+      group_by: [alertname, namespace]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 4h
+      routes:
+        - matchers: [severity="critical"]
+          receiver: telegram-oncall
+          repeat_interval: 30m
+          continue: true
+        - matchers: [severity="critical", alertname=~"ApiHighErrorRate|RejectRateAnomaly"]
+          receiver: rollback-webhook
+        - matchers: [severity="info"]
+          receiver: "null"
+        - matchers: [alertname="Watchdog"]
+          receiver: "null"
+    inhibit_rules:
+      - source_matchers: [alertname="ApiDown"]
+        target_matchers: [alertname=~"ApiHighLatencyP95|ApiNoTraffic|ApiHighErrorRate"]
+        equal: [namespace]
+    receivers:
+      - name: "null"
+      - name: telegram-team
+        telegram_configs:
+          - bot_token_file: /etc/alertmanager/secrets/alertmanager-telegram/bot-token
+            chat_id: -1001234567890
+            parse_mode: HTML
+      - name: telegram-oncall
+        telegram_configs:
+          - bot_token_file: /etc/alertmanager/secrets/alertmanager-telegram/bot-token
+            chat_id: -1009876543210
+            parse_mode: HTML
+      - name: rollback-webhook
+        webhook_configs:
+          - url: http://alert-relay.monitoring.svc:8080/github-rollback
+            send_resolved: false
+
+grafana:
+  defaultDashboardsEnabled: true         # дашборды Kubernetes / nodes из коробки
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      searchNamespace: ALL
+      folderAnnotation: grafana_folder
+  additionalDataSources:
+    - name: Loki
+      uid: loki
+      type: loki
+      access: proxy
+      url: http://loki-gateway.monitoring.svc
+  persistence:
+    enabled: true
+    size: 5Gi
+    storageClassName: yc-network-hdd
+  ingress:
+    enabled: true
+    ingressClassName: nginx
+    annotations:
+      cert-manager.io/cluster-issuer: letsencrypt-prod
+      nginx.ingress.kubernetes.io/whitelist-source-range: "10.0.0.0/8,203.0.113.0/24"   # VPN офиса
+    hosts: [grafana.credit-scoring.example.ru]
+    tls:
+      - secretName: grafana-tls
+        hosts: [grafana.credit-scoring.example.ru]
+
+kube-state-metrics:
+  metricLabelsAllowlist:
+    - pods=[app.kubernetes.io/name,version]
+nodeExporter:
+  enabled: true

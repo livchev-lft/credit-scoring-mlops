@@ -1,0 +1,5 @@
+# Все текстовые файлы — LF: shell-скрипты и heredoc в Dockerfile ломаются от CRLF
+* text=auto eol=lf
+*.onnx binary
+*.pt binary
+*.png binary

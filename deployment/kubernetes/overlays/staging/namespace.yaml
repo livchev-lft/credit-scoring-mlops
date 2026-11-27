@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: credit-scoring-staging
+  labels:
+    istio-injection: enabled
+    pod-security.kubernetes.io/enforce: baseline   # restricted несовместим с istio-init без istio-cni
+    pod-security.kubernetes.io/audit: restricted

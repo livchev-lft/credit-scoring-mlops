@@ -1,0 +1,10 @@
+{
+  "client_id": "demo-001",
+  "features": {
+    "LIMIT_BAL": 50000, "SEX": 2, "EDUCATION": 2, "MARRIAGE": 1, "AGE": 35,
+    "PAY_0": 2, "PAY_2": 2, "PAY_3": 0, "PAY_4": 0, "PAY_5": 0, "PAY_6": 0,
+    "BILL_AMT1": 48000, "BILL_AMT2": 47000, "BILL_AMT3": 46000, "BILL_AMT4": 30000,
+    "BILL_AMT5": 29000, "BILL_AMT6": 28000,
+    "PAY_AMT1": 0, "PAY_AMT2": 1500, "PAY_AMT3": 1000, "PAY_AMT4": 1000, "PAY_AMT5": 1000, "PAY_AMT6": 800
+  }
+}

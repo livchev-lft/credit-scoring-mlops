@@ -1,0 +1,34 @@
+# Promtail DaemonSet: логи всех подов -> Loki. Лейбл app берётся из app.kubernetes.io/name
+# (так же, как в docker-compose), JSON-логи API разбираются в лейблы level/variant.
+config:
+  clients:
+    - url: http://loki-gateway.monitoring.svc/loki/api/v1/push
+  snippets:
+    pipelineStages:
+      - cri: {}
+      - match:
+          selector: '{app="credit-scoring-api"}'
+          stages:
+            - json:
+                expressions:
+                  level: level
+                  logger: logger
+                  variant: variant
+                  model_version: model_version
+            - labels:
+                level: ""
+                logger: ""
+                variant: ""
+            - structured_metadata:
+                model_version: ""
+      - match:
+          selector: '{app="ingress-nginx"}'
+          stages:
+            - json:
+                expressions: { status: status }
+            - labels: { status: "" }
+tolerations:
+  - operator: Exists          # в т.ч. GPU-ноды с taint
+serviceMonitor:
+  enabled: true
+  labels: { release: kube-prometheus-stack }

@@ -1,0 +1,22 @@
+[project]
+name = "credit-scoring-mlops"
+version = "2.0.0"
+description = "Промышленное развёртывание кредитной скоринговой системы с полным MLOps-циклом"
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 130
+target-version = "py311"
+extend-exclude = [".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B"]
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["credit_scoring", "api"]
+
+[tool.ruff.lint.per-file-ignores]
+# скрипты добавляют src/ в sys.path до импорта пакета
+"scripts/**" = ["E402"]
+"tests/**" = ["E402"]

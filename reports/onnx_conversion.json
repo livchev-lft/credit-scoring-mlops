@@ -1,0 +1,89 @@
+{
+  "onnx_path": "models/credit_nn.onnx",
+  "size_kb": 54.5,
+  "opset": 17,
+  "threshold": 0.55,
+  "feature_order": "LIMIT_BAL,SEX,EDUCATION,MARRIAGE,AGE,PAY_0,PAY_2,PAY_3,PAY_4,PAY_5,PAY_6,BILL_AMT1,BILL_AMT2,BILL_AMT3,BILL_AMT4,BILL_AMT5,BILL_AMT6,PAY_AMT1,PAY_AMT2,PAY_AMT3,PAY_AMT4,PAY_AMT5,PAY_AMT6",
+  "cpu_speed": [
+    {
+      "batch": 1,
+      "threads": 1,
+      "pytorch_p50_ms": 0.1294,
+      "onnx_p50_ms": 0.0152,
+      "pytorch_p95_ms": 0.2706,
+      "onnx_p95_ms": 0.0249,
+      "speedup_p50": 8.51,
+      "onnx_rows_per_sec": 56818
+    },
+    {
+      "batch": 32,
+      "threads": 1,
+      "pytorch_p50_ms": 0.1362,
+      "onnx_p50_ms": 0.0317,
+      "pytorch_p95_ms": 0.2734,
+      "onnx_p95_ms": 0.0517,
+      "speedup_p50": 4.3,
+      "onnx_rows_per_sec": 888889
+    },
+    {
+      "batch": 256,
+      "threads": 1,
+      "pytorch_p50_ms": 0.2453,
+      "onnx_p50_ms": 0.152,
+      "pytorch_p95_ms": 0.4799,
+      "onnx_p95_ms": 0.2599,
+      "speedup_p50": 1.61,
+      "onnx_rows_per_sec": 1452894
+    },
+    {
+      "batch": 1024,
+      "threads": 1,
+      "pytorch_p50_ms": 0.57,
+      "onnx_p50_ms": 0.5756,
+      "pytorch_p95_ms": 0.9267,
+      "onnx_p95_ms": 0.892,
+      "speedup_p50": 0.99,
+      "onnx_rows_per_sec": 1603508
+    },
+    {
+      "batch": 1,
+      "threads": 4,
+      "pytorch_p50_ms": 0.1227,
+      "onnx_p50_ms": 0.0155,
+      "pytorch_p95_ms": 0.2494,
+      "onnx_p95_ms": 0.0252,
+      "speedup_p50": 7.92,
+      "onnx_rows_per_sec": 53763
+    },
+    {
+      "batch": 32,
+      "threads": 4,
+      "pytorch_p50_ms": 0.1705,
+      "onnx_p50_ms": 0.0356,
+      "pytorch_p95_ms": 0.3238,
+      "onnx_p95_ms": 0.0547,
+      "speedup_p50": 4.79,
+      "onnx_rows_per_sec": 792079
+    },
+    {
+      "batch": 256,
+      "threads": 4,
+      "pytorch_p50_ms": 0.2452,
+      "onnx_p50_ms": 0.1483,
+      "pytorch_p95_ms": 0.4766,
+      "onnx_p95_ms": 0.2323,
+      "speedup_p50": 1.65,
+      "onnx_rows_per_sec": 1607031
+    },
+    {
+      "batch": 1024,
+      "threads": 4,
+      "pytorch_p50_ms": 0.4394,
+      "onnx_p50_ms": 0.4449,
+      "pytorch_p95_ms": 0.7897,
+      "onnx_p95_ms": 0.5789,
+      "speedup_p50": 0.99,
+      "onnx_rows_per_sec": 2254017
+    }
+  ]
+}

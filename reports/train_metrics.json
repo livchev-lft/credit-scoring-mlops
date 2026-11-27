@@ -1,0 +1,10 @@
+{
+  "roc_auc": 0.7834,
+  "f1": 0.5539,
+  "precision": 0.5202,
+  "recall": 0.5922,
+  "threshold": 0.55,
+  "train_seconds": 10.0,
+  "n_params": 13889,
+  "train_rows": 17850
+}

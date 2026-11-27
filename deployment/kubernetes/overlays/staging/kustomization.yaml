@@ -1,0 +1,62 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: credit-scoring-staging
+
+resources:
+  - namespace.yaml
+  - ../../base
+
+# Теги образов подставляет CI: kustomize edit set image credit-scoring-api=cr.yandex/<id>/credit-scoring-api:<sha>
+images:
+  - name: credit-scoring-api
+    newName: cr.yandex/REGISTRY_ID/credit-scoring-api
+    newTag: latest
+  - name: credit-scoring-frontend
+    newName: cr.yandex/REGISTRY_ID/credit-scoring-frontend
+    newTag: latest
+  - name: credit-scoring-trainer
+    newName: cr.yandex/REGISTRY_ID/credit-scoring-trainer
+    newTag: latest
+
+configMapGenerator:
+  - name: credit-scoring-api-config
+    behavior: merge
+    literals:
+      - ENVIRONMENT=staging
+      - LOG_LEVEL=DEBUG
+      - CHALLENGER_MODE=shadow     # на staging новая модель всегда считается в тени
+  - name: ml-jobs-config
+    behavior: merge
+    literals:
+      - MODELS_BUCKET=cs-staging-models-b1gyyyyy
+      - DRIFT_BUCKET=cs-staging-drift-reports-b1gyyyyy
+
+# Секреты не хранятся в git: CI создаёт secrets.env из GitHub Secrets перед kustomize build
+secretGenerator:
+  - name: credit-scoring-api-secrets
+    envs: [secrets.env]
+  - name: ml-jobs-secrets
+    envs: [ml-secrets.env]
+
+patches:
+  - target: { kind: Deployment, name: credit-scoring-api }
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 2
+  - target: { kind: HorizontalPodAutoscaler, name: credit-scoring-api }
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 2
+      - op: replace
+        path: /spec/maxReplicas
+        value: 4
+  - target: { kind: Ingress }
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: staging.credit-scoring.example.ru
+      - op: replace
+        path: /spec/tls/0/hosts/0
+        value: staging.credit-scoring.example.ru

@@ -1,0 +1,31 @@
+# Production: ручной approve (GitHub Environment "production", required reviewers) ->
+# canary-релиз через Argo Rollouts (5% -> 20% -> 50% -> 100% с анализом метрик) ->
+# при провале анализа Argo откатывает трафик сам; workflow фиксирует результат и падает.
+name: deploy-production
+
+on:
+  workflow_call:
+    inputs:
+      image-tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      image-tag:
+        description: Тег образа, уже проверенный на staging
+        required: true
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  canary:
+    uses: ./.github/workflows/canary-release.yml
+    with:
+      namespace: credit-scoring-production
+      overlay: deployment/kubernetes/overlays/production
+      cluster-name: credit-scoring-production
+      image-tag: ${{ inputs.image-tag }}
+      environment: production
+    secrets: inherit

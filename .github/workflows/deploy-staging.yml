@@ -1,0 +1,92 @@
+name: deploy-staging
+
+on:
+  workflow_call:
+    inputs:
+      image-tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      image-tag:
+        description: Тег образа (git sha)
+        required: true
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://staging.credit-scoring.example.ru
+    env:
+      NS: credit-scoring-staging
+      OVERLAY: deployment/kubernetes/overlays/staging
+      REGISTRY: cr.yandex/${{ vars.YC_REGISTRY_ID }}
+      TAG: ${{ inputs.image-tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/yc-kubectl
+        with:
+          sa-key-json: ${{ secrets.YC_SA_KEY_JSON }}
+          folder-id: ${{ vars.YC_FOLDER_ID }}
+          cluster-name: credit-scoring-staging
+
+      - name: Render secrets from GitHub Secrets (не попадают в git)
+        env:
+          API_KEY: ${{ secrets.API_KEY }}
+          REDIS_URL: ${{ secrets.REDIS_URL }}
+          S3_ACCESS_KEY: ${{ secrets.S3_ACCESS_KEY }}
+          S3_SECRET_KEY: ${{ secrets.S3_SECRET_KEY }}
+        run: |
+          umask 077
+          printf 'API_KEY=%s\nREDIS_URL=%s\n' "$API_KEY" "$REDIS_URL" > $OVERLAY/secrets.env
+          printf 'AWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=%s\n' \
+            "$S3_ACCESS_KEY" "$S3_SECRET_KEY" > $OVERLAY/ml-secrets.env
+
+      - name: Set image tags
+        working-directory: ${{ env.OVERLAY }}
+        run: |
+          for c in api frontend trainer; do
+            kustomize edit set image credit-scoring-$c=$REGISTRY/credit-scoring-$c:$TAG
+          done
+
+      - name: Diff (что изменится)
+        run: kubectl diff -k $OVERLAY || true
+
+      - name: Apply (rolling update)
+        run: |
+          kubectl apply -k $OVERLAY --server-side --force-conflicts
+          kubectl -n $NS rollout status deployment/credit-scoring-api --timeout=300s
+          kubectl -n $NS rollout status deployment/credit-scoring-frontend --timeout=180s
+
+      - name: Smoke tests
+        env:
+          API_KEY: ${{ secrets.API_KEY }}
+        run: |
+          pip install -q httpx
+          python scripts/deploy/smoke_test.py --url https://staging.credit-scoring.example.ru/api --api-key "$API_KEY"
+
+      - name: Short load test (60s, 50 users)
+        run: |
+          pip install -q locust pandas
+          dvc pull data/processed/test.csv 2>/dev/null || true
+          locust -f scripts/load_test/locustfile.py --host https://staging.credit-scoring.example.ru/api \
+            --users 50 --spawn-rate 10 --run-time 60s --headless --csv reports/locust \
+            --exit-code-on-error 1 || echo "::warning::нагрузочный тест с ошибками"
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_KEY }}
+
+      - name: Rollback on failure
+        if: failure()
+        run: bash scripts/deploy/rollback.sh $NS
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: staging-load-test
+          path: reports/locust*

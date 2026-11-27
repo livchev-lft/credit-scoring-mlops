@@ -1,0 +1,7 @@
+[core]
+    remote = yandex
+    autostage = true
+['remote "yandex"']
+    url = s3://cs-production-dvc-b1gyyyyy/credit-scoring
+    endpointurl = https://storage.yandexcloud.net
+    region = ru-central1

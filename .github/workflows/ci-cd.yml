@@ -1,0 +1,99 @@
+# Главный пайплайн: build -> test -> security -> deploy (staging -> production) -> monitor.
+# Каждый этап — переиспользуемый workflow (workflow_call), его можно запускать и вручную.
+name: ci-cd
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**.md"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # 1-2. Сборка зависимостей, линтеры, unit/API-тесты, валидация модели, сборка образов
+  build-and-test:
+    uses: ./.github/workflows/build-and-test.yml
+    with:
+      push-images: ${{ github.event_name != 'pull_request' }}
+    secrets: inherit
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      security-events: write
+
+  # 3. Безопасность: SAST, зависимости, секреты, IaC, образы
+  security:
+    uses: ./.github/workflows/security-scan.yml
+    with:
+      image-tag: ${{ needs.build-and-test.outputs.image-tag }}
+      scan-images: ${{ github.event_name != 'pull_request' }}
+    needs: build-and-test
+    secrets: inherit
+    permissions:
+      contents: read
+      security-events: write
+
+  # 4a. Staging: автоматически при push в main
+  deploy-staging:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [build-and-test, security]
+    uses: ./.github/workflows/deploy-staging.yml
+    with:
+      image-tag: ${{ needs.build-and-test.outputs.image-tag }}
+    secrets: inherit
+
+  # 4b. Production: canary-релиз после ручного approve (GitHub Environment "production"
+  #     с required reviewers) — см. deploy-production.yml
+  deploy-production:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [build-and-test, deploy-staging]
+    uses: ./.github/workflows/deploy-production.yml
+    with:
+      image-tag: ${{ needs.build-and-test.outputs.image-tag }}
+    secrets: inherit
+
+  # 5. Monitor: пост-релизная проверка SLO, при нарушении — автоматический rollback
+  monitor:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: deploy-production
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/yc-kubectl
+        with:
+          sa-key-json: ${{ secrets.YC_SA_KEY_JSON }}
+          folder-id: ${{ vars.YC_FOLDER_ID }}
+          cluster-name: credit-scoring-production
+      - name: Port-forward Prometheus
+        run: |
+          kubectl -n monitoring port-forward svc/kube-prometheus-stack-prometheus 9090:9090 &
+          sleep 5
+      - name: Check SLO for 15 minutes
+        id: slo
+        run: |
+          pip install -q httpx
+          python scripts/deploy/check_slo.py --namespace credit-scoring-production --minutes 15
+      - name: Auto rollback on SLO violation
+        if: failure() && steps.slo.outcome == 'failure'
+        run: bash scripts/deploy/rollback.sh credit-scoring-production
+      - name: Notify
+        if: always()
+        env:
+          TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TG_CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          [ -z "$TG_TOKEN" ] && exit 0
+          status="${{ job.status }}"
+          curl -s "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TG_CHAT}" \
+            --data-urlencode "text=credit-scoring ${{ needs.build-and-test.outputs.image-tag }}: post-deploy monitor ${status}" >/dev/null

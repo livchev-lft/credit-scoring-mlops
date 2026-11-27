@@ -1,0 +1,81 @@
+name: canary-release
+
+on:
+  workflow_call:
+    inputs:
+      namespace: { type: string, required: true }
+      overlay: { type: string, required: true }
+      cluster-name: { type: string, required: true }
+      image-tag: { type: string, required: true }
+      environment: { type: string, default: production }
+  workflow_dispatch:
+    inputs:
+      namespace: { required: true, default: credit-scoring-production }
+      overlay: { required: true, default: deployment/kubernetes/overlays/production }
+      cluster-name: { required: true, default: credit-scoring-production }
+      image-tag: { required: true }
+      environment: { required: true, default: production }
+
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ inputs.environment }}
+      url: https://credit-scoring.example.ru
+    timeout-minutes: 60
+    env:
+      NS: ${{ inputs.namespace }}
+      OVERLAY: ${{ inputs.overlay }}
+      REGISTRY: cr.yandex/${{ vars.YC_REGISTRY_ID }}
+      TAG: ${{ inputs.image-tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/yc-kubectl
+        with:
+          sa-key-json: ${{ secrets.YC_SA_KEY_JSON }}
+          folder-id: ${{ vars.YC_FOLDER_ID }}
+          cluster-name: ${{ inputs.cluster-name }}
+
+      - name: Render secrets & images
+        env:
+          API_KEY: ${{ secrets.API_KEY }}
+          REDIS_URL: ${{ secrets.REDIS_URL }}
+          S3_ACCESS_KEY: ${{ secrets.S3_ACCESS_KEY }}
+          S3_SECRET_KEY: ${{ secrets.S3_SECRET_KEY }}
+        run: |
+          umask 077
+          printf 'API_KEY=%s\nREDIS_URL=%s\n' "$API_KEY" "$REDIS_URL" > $OVERLAY/secrets.env
+          printf 'AWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=%s\n' \
+            "$S3_ACCESS_KEY" "$S3_SECRET_KEY" > $OVERLAY/ml-secrets.env
+          cd $OVERLAY
+          for c in api frontend trainer; do
+            kustomize edit set image credit-scoring-$c=$REGISTRY/credit-scoring-$c:$TAG
+          done
+
+      - name: Ensure Rollout objects (первый запуск — миграция Deployment -> Rollout)
+        run: kubectl -n $NS apply -f deployment/kubernetes/strategies/canary-rollout.yaml
+
+      - name: "Apply manifests (запускает canary: Rollout ссылается на шаблон Deployment)"
+        run: kubectl apply -k $OVERLAY --server-side --force-conflicts
+
+      - name: Watch canary (анализ метрик на каждом шаге)
+        id: watch
+        run: |
+          kubectl argo rollouts status credit-scoring-api -n $NS --timeout 45m
+          kubectl argo rollouts get rollout credit-scoring-api -n $NS
+
+      - name: Canary failed — подтверждаем откат
+        if: failure()
+        run: |
+          kubectl argo rollouts get rollout credit-scoring-api -n $NS || true
+          kubectl -n $NS get analysisrun --sort-by=.metadata.creationTimestamp | tail -5 || true
+          bash scripts/deploy/rollback.sh $NS
+          echo "::error::Canary $TAG отклонён анализом метрик, трафик возвращён на stable"
+          exit 1
+
+      - name: Smoke tests (100% трафика на новой версии)
+        env:
+          API_KEY: ${{ secrets.API_KEY }}
+        run: |
+          pip install -q httpx
+          python scripts/deploy/smoke_test.py --url https://credit-scoring.example.ru/api --api-key "$API_KEY"

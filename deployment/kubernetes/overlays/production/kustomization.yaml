@@ -1,0 +1,50 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: credit-scoring-production
+
+resources:
+  - namespace.yaml
+  - ../../base
+
+# Теги образов подставляет CI: kustomize edit set image credit-scoring-api=cr.yandex/<id>/credit-scoring-api:<sha>
+images:
+  - name: credit-scoring-api
+    newName: cr.yandex/REGISTRY_ID/credit-scoring-api
+    newTag: latest
+  - name: credit-scoring-frontend
+    newName: cr.yandex/REGISTRY_ID/credit-scoring-frontend
+    newTag: latest
+  - name: credit-scoring-trainer
+    newName: cr.yandex/REGISTRY_ID/credit-scoring-trainer
+    newTag: latest
+
+configMapGenerator:
+  - name: credit-scoring-api-config
+    behavior: merge
+    literals:
+      - ENVIRONMENT=production
+      - LOG_LEVEL=INFO
+      - CHALLENGER_MODE=ab         # A/B: 10% клиентов (sticky по client_id) получают ответ challenger
+      - AB_WEIGHT=0.1
+  - name: ml-jobs-config
+    behavior: merge
+    literals:
+      - MODELS_BUCKET=cs-production-models-b1gyyyyy
+      - DRIFT_BUCKET=cs-production-drift-reports-b1gyyyyy
+
+# Секреты не хранятся в git: CI создаёт secrets.env из GitHub Secrets перед kustomize build
+secretGenerator:
+  - name: credit-scoring-api-secrets
+    envs: [secrets.env]
+  - name: ml-jobs-secrets
+    envs: [ml-secrets.env]
+
+patches:
+  - target: { kind: HorizontalPodAutoscaler, name: credit-scoring-api }
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 3
+      - op: replace
+        path: /spec/maxReplicas
+        value: 20

@@ -1,0 +1,35 @@
+# syntax=docker/dockerfile:1.7
+# ML-jobs образ: обучение, ONNX-экспорт/квантизация, мониторинг дрифта, DVC.
+# Используется Airflow (KubernetesPodOperator) и CronJob дрифт-монитора.
+#   CPU: docker build -f deployment/docker/Dockerfile.trainer -t credit-scoring-trainer .
+#   GPU: docker build -f deployment/docker/Dockerfile.trainer --build-arg TORCH_VARIANT=cu121 -t credit-scoring-trainer:gpu .
+
+ARG PYTHON_VERSION=3.11
+
+FROM python:${PYTHON_VERSION}-slim AS builder
+ARG TORCH_VARIANT=cpu
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1
+RUN python -m venv /opt/venv
+ENV PATH=/opt/venv/bin:$PATH
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/${TORCH_VARIANT}
+COPY requirements-train.txt .
+RUN --mount=type=cache,target=/root/.cache/pip pip install -r requirements-train.txt
+
+FROM python:${PYTHON_VERSION}-slim AS runtime
+RUN apt-get update && apt-get install -y --no-install-recommends git libgomp1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 ml && useradd --uid 10001 --gid ml --create-home ml
+ENV PATH=/opt/venv/bin:$PATH PYTHONPATH=/workspace/src PYTHONUNBUFFERED=1
+COPY --from=builder /opt/venv /opt/venv
+WORKDIR /workspace
+COPY --chown=ml:ml .dvc/config .dvc/config
+COPY --chown=ml:ml dvc.yaml params.yaml ./
+COPY --chown=ml:ml data/raw/*.dvc data/raw/
+COPY --chown=ml:ml src ./src
+COPY --chown=ml:ml scripts ./scripts
+RUN git init -q && git config --global --add safe.directory /workspace
+USER 10001
+# Пример: python -m credit_scoring.retrain --output /airflow/xcom/return.json
+ENTRYPOINT ["python"]
+CMD ["-m", "credit_scoring.retrain", "--help"]

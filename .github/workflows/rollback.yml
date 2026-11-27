@@ -1,0 +1,38 @@
+# Ручной (или из алерта через repository_dispatch) откат API на предыдущую или заданную ревизию.
+name: rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        options: [staging, production]
+        default: production
+      revision:
+        description: Номер ревизии (пусто = предыдущая)
+        required: false
+  repository_dispatch:
+    types: [rollback-production] # отправляет Alertmanager webhook-relay при критическом алерте
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment || 'production' }}
+    env:
+      ENV: ${{ inputs.environment || 'production' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/yc-kubectl
+        with:
+          sa-key-json: ${{ secrets.YC_SA_KEY_JSON }}
+          folder-id: ${{ vars.YC_FOLDER_ID }}
+          cluster-name: credit-scoring-${{ env.ENV }}
+      - name: Rollback
+        run: bash scripts/deploy/rollback.sh credit-scoring-$ENV "${{ inputs.revision }}"
+      - name: Verify
+        env:
+          API_KEY: ${{ secrets.API_KEY }}
+        run: |
+          pip install -q httpx
+          host=$([ "$ENV" = production ] && echo credit-scoring.example.ru || echo staging.credit-scoring.example.ru)
+          python scripts/deploy/smoke_test.py --url "https://$host/api" --api-key "$API_KEY"

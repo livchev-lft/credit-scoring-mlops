@@ -1,0 +1,75 @@
+# syntax=docker/dockerfile:1.7
+# Backend (FastAPI + ONNX Runtime). Многостадийная сборка:
+#   deps          — сборка venv с зависимостями (кэшируется отдельно от кода)
+#   models-dvc    — DVC тянет из Object Storage ровно ту версию модели, что зафиксирована в dvc.lock
+#   models-local  — альтернатива для локальной сборки: модели из контекста (MODEL_SOURCE=local)
+#   runtime       — минимальный образ: venv + код + модели, non-root, без компиляторов и git
+#
+#   docker build -f deployment/docker/Dockerfile.api -t credit-scoring-api .                       # DVC
+#   docker build -f deployment/docker/Dockerfile.api --build-arg MODEL_SOURCE=local -t credit-scoring-api .
+#   (для DVC: --secret id=aws_key,env=AWS_ACCESS_KEY_ID --secret id=aws_secret,env=AWS_SECRET_ACCESS_KEY)
+
+ARG PYTHON_VERSION=3.11
+ARG MODEL_SOURCE=dvc
+
+# ---------- deps ----------
+FROM python:${PYTHON_VERSION}-slim AS deps
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+RUN python -m venv /opt/venv
+ENV PATH=/opt/venv/bin:$PATH
+COPY requirements-api.txt .
+RUN --mount=type=cache,target=/root/.cache/pip pip install -r requirements-api.txt
+
+# ---------- models: DVC ----------
+FROM python:${PYTHON_VERSION}-slim AS models-dvc
+RUN apt-get update && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir "dvc[s3]>=3.50,<4"
+WORKDIR /src
+COPY .dvc/config .dvc/config
+COPY dvc.yaml dvc.lock params.yaml ./
+# Секреты монтируются только на время RUN и не попадают в слои образа
+RUN --mount=type=secret,id=aws_key --mount=type=secret,id=aws_secret \
+    git init -q && \
+    AWS_ACCESS_KEY_ID="$(cat /run/secrets/aws_key)" AWS_SECRET_ACCESS_KEY="$(cat /run/secrets/aws_secret)" \
+    dvc pull --no-run-cache export_onnx prune quantize && \
+    mkdir -p /models && cp models/*.onnx models/*.meta.json /models/
+
+# ---------- models: локальный контекст ----------
+FROM busybox:1.36 AS models-local
+COPY models/*.onnx models/*.meta.json /models/
+
+FROM models-${MODEL_SOURCE} AS models
+
+# ---------- runtime ----------
+FROM python:${PYTHON_VERSION}-slim AS runtime
+ARG GIT_SHA=unknown
+ARG MODEL_VERSION=v2.0-nn
+LABEL org.opencontainers.image.title="credit-scoring-api" \
+      org.opencontainers.image.revision="${GIT_SHA}" \
+      ai.model.version="${MODEL_VERSION}"
+
+ENV PATH=/opt/venv/bin:$PATH \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app:/app/src \
+    MODEL_DIR=/app/models \
+    CHAMPION_VERSION=${MODEL_VERSION} \
+    WEB_CONCURRENCY=2 \
+    PROMETHEUS_MULTIPROC_DIR=/tmp/prometheus
+
+RUN groupadd --gid 10001 app && useradd --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
+WORKDIR /app
+
+COPY --from=deps /opt/venv /opt/venv
+COPY --from=models --chown=app:app /models ./models
+COPY --chown=app:app src/credit_scoring/__init__.py src/credit_scoring/schema.py ./src/credit_scoring/
+COPY --chown=app:app api ./api
+COPY --chown=app:app deployment/docker/api-entrypoint.sh /entrypoint.sh
+
+USER 10001:10001
+EXPOSE 8000
+HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
+    CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=2).status==200 else 1)"
+
+ENTRYPOINT ["/bin/sh", "/entrypoint.sh"]

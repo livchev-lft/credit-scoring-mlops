@@ -1,0 +1,29 @@
+# Promtail для docker-compose: собирает stdout контейнеров, парсит JSON-логи API в лейблы.
+server:
+  http_listen_port: 9080
+positions:
+  filename: /tmp/positions.yaml
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+scrape_configs:
+  - job_name: docker
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 10s
+        filters:
+          - name: label
+            values: ["logging=promtail"]
+    relabel_configs:
+      - source_labels: [__meta_docker_container_label_app]
+        target_label: app
+      - source_labels: [__meta_docker_container_name]
+        regex: /(.*)
+        target_label: container
+    pipeline_stages:
+      - match:
+          selector: '{app="credit-scoring-api"}'
+          stages:
+            - json:
+                expressions: { level: level, logger: logger, event: event, model_version: model_version, variant: variant }
+            - labels: { level: "", logger: "", variant: "" }
+            - structured_metadata: { model_version: "" }
